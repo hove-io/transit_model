@@ -32,7 +32,7 @@ Two parameters can be specified as CLI arguments of the converter in order to de
 
 A third boolean CLI argument (`--read-as-line`) may affect the reading of the file [routes.txt](#reading-routestxt). If true, each GTFS "Route" will generate a different "Line" else we group the routes by "agency_id" and "route_short_name" (or "route_long_name" if the short name is empty) and create a "Line" for each group.
 
-A fourth boolean CLI argument (`--lock-objects`, `false` by default) keeps the stop points, stop areas and lines that have no offer. See [Locking objects without offer](#locking-objects-without-offer).
+A fourth CLI argument (`--lock-objects`, empty by default) keeps the objects that have no offer. It takes a list of values among `lines` (lines) and `stops` (stop points and stop areas), e.g. `--lock-objects lines,stops` or, equivalently, `--lock-objects lines --lock-objects stops`; without value, both are locked. See [Locking objects without offer](#locking-objects-without-offer).
 
 ### Locking objects without offer
 
@@ -40,7 +40,7 @@ At the end of the conversion, the sanitizing operation removes the objects that
 are not attached to any offer: a stop point which is not used by any trip, a stop
 area without any (used) stop point, a line without any (used) trip.
 
-When `--lock-objects` is activated, these objects are kept in the NTFS. To do so,
+When `--lock-objects` is given, the selected objects are kept in the NTFS (`lines` for the lines, `stops` for the stop points and stop areas; the other kinds are removed as usual). To do so,
 they are added to the file `object_locks.txt`, which lists the objects that the
 sanitizing operation must not remove:
 
@@ -61,7 +61,7 @@ objects without offer are:
 * the stop areas without any stop point (a stop area whose stop points are all locked is kept through them);
 * the lines whose routes have no trip of the offer. This includes the lines of GTFS routes that have no trip at all, see [Loading Lines](#loading-lines).
 
-When `--lock-objects` is not activated (default), the behavior is unchanged: no
+When `--lock-objects` is not given (default), the behavior is unchanged: no
 `object_locks.txt` is written and the objects without offer are removed.
 
 The stop points and the stop areas are read from [stops.txt](#reading-stopstxt)
@@ -98,7 +98,7 @@ The field `agency_id` may not be provided in the GTFS as it's an optional field.
 * If a route doesn't specify an `agency_id` and there are several agencies, the
   conversion will stop immediately with an error, as it won't be able to
   choose the right agency for the route. The only exception is a route without
-  any trip when `--lock-objects` is activated: it is ignored with a warning
+  any trip when `--lock-objects` contains `lines`: it is ignored with a warning
   (see [Loading Lines](#loading-lines)).
 
 #### Loading Networks
@@ -264,7 +264,7 @@ the documentation in [common NTFS rules](common_ntfs_rules.md#co2-emissions-and-
 
 A Route is created for each direction of existing trips.  If 2 routes with the
 same ID are specified, the conversion should stop immediately with an error.
-_Warning :_ If the GTFS route has no trips, the Navitia Route should NOT be created and a warning should be logged. This is also true when `--lock-objects` is activated (see [Loading Lines](#loading-lines) for the Line).
+_Warning :_ If the GTFS route has no trips, the Navitia Route should NOT be created and a warning should be logged. This is also true when `--lock-objects` contains `lines` (see [Loading Lines](#loading-lines) for the Line).
 
 | NTFS file    | NTFS field     | Constraint | GTFS file  | GTFS field      | Note                                                                                                                                                        |
 | ------------ | -------------- | ---------- | ---------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -307,7 +307,7 @@ specified, the conversion should stop immediately with an error.
 A GTFS route without any trip does not create a Line, since it is ignored (a
 warning is logged).
 
-**_Parameter `--lock-objects`:_** when it is activated, a GTFS route without trip
+**_Parameter `--lock-objects lines`:_** when it is given, a GTFS route without trip
 also creates a Line, which is then locked (see
 [Locking objects without offer](#locking-objects-without-offer)) so that it is
 kept in the NTFS without any Route. The rules to build the Lines remain the same,

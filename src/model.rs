@@ -128,6 +128,28 @@ pub struct Collections {
     pub object_locks: Collection<ObjectLock>,
 }
 
+/// Kinds of objects without offer to lock with
+/// [`Collections::lock_objects_without_offer`].
+///
+/// New kinds of objects can be added as new fields (`false` by default)
+/// without changing the signature of the function.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectsToLock {
+    /// Lock the lines without offer.
+    pub lines: bool,
+    /// Lock the stop points without offer.
+    pub stop_points: bool,
+    /// Lock the stop areas without offer.
+    pub stop_areas: bool,
+}
+
+impl ObjectsToLock {
+    /// `true` if no kind of object is selected.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl Collections {
     /// Remove associated schedules with route points
     pub fn remove_route_points(&mut self) {
@@ -195,7 +217,7 @@ impl Collections {
         Ok(())
     }
 
-    /// Add to `object_locks` the stop points, stop areas and lines that would
+    /// Add to `object_locks` the objects selected by `to_lock` that would
     /// otherwise be removed by [`Collections::sanitize`] because they are not
     /// attached to any offer.
     ///
@@ -208,7 +230,7 @@ impl Collections {
     ///
     /// A vehicle journey is usable if it has stop times and a calendar with
     /// dates, exactly as `sanitize` considers it.
-    pub fn lock_objects_without_offer(&mut self) {
+    pub fn lock_objects_without_offer(&mut self, to_lock: ObjectsToLock) {
         let mut used_stop_points = HashSet::<Idx<StopPoint>>::new();
         let mut used_routes = HashSet::<&str>::new();
         for vj in self.vehicle_journeys.values() {
@@ -235,24 +257,30 @@ impl Collections {
             .collect();
 
         let mut locks = Vec::new();
-        locks.extend(
-            self.stop_points
-                .iter()
-                .filter(|(idx, _)| !used_stop_points.contains(idx))
-                .map(|(_, sp)| (ObjectType::StopPoint, sp.id.clone())),
-        );
-        locks.extend(
-            self.stop_areas
-                .values()
-                .filter(|sa| !stop_areas_with_stop_points.contains(sa.id.as_str()))
-                .map(|sa| (ObjectType::StopArea, sa.id.clone())),
-        );
-        locks.extend(
-            self.lines
-                .values()
-                .filter(|l| !used_lines.contains(l.id.as_str()))
-                .map(|l| (ObjectType::Line, l.id.clone())),
-        );
+        if to_lock.stop_points {
+            locks.extend(
+                self.stop_points
+                    .iter()
+                    .filter(|(idx, _)| !used_stop_points.contains(idx))
+                    .map(|(_, sp)| (ObjectType::StopPoint, sp.id.clone())),
+            );
+        }
+        if to_lock.stop_areas {
+            locks.extend(
+                self.stop_areas
+                    .values()
+                    .filter(|sa| !stop_areas_with_stop_points.contains(sa.id.as_str()))
+                    .map(|sa| (ObjectType::StopArea, sa.id.clone())),
+            );
+        }
+        if to_lock.lines {
+            locks.extend(
+                self.lines
+                    .values()
+                    .filter(|l| !used_lines.contains(l.id.as_str()))
+                    .map(|l| (ObjectType::Line, l.id.clone())),
+            );
+        }
         for (object_type, object_id) in locks {
             self.object_locks.push(ObjectLock {
                 object_type,
@@ -1923,7 +1951,11 @@ mod tests {
                     ..Default::default()
                 })
                 .unwrap();
-            collections.lock_objects_without_offer();
+            collections.lock_objects_without_offer(ObjectsToLock {
+                lines: true,
+                stop_points: true,
+                stop_areas: true,
+            });
 
             assert_eq!(vec!["L:orphan"], locked(&collections, ObjectType::Line));
             assert_eq!(
@@ -1936,6 +1968,50 @@ mod tests {
             assert!(model.lines.get("L:orphan").is_some());
             assert!(model.stop_points.get("SP:orphan").is_some());
             assert!(model.stop_areas.get("SA:empty").is_some());
+        }
+
+        #[test]
+        fn lock_only_requested_kinds() {
+            let build = || {
+                let mut collections = ModelBuilder::default()
+                    .vj("VJ", |vj| {
+                        vj.st("SP:used", "10:00:00").st("SP:other", "11:00:00");
+                    })
+                    .build()
+                    .into_collections();
+                collections
+                    .lines
+                    .push(Line {
+                        id: "L:orphan".to_string(),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                collections
+                    .stop_areas
+                    .push(StopArea {
+                        id: "SA:empty".to_string(),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                collections
+            };
+
+            let mut collections = build();
+            collections.lock_objects_without_offer(ObjectsToLock {
+                lines: true,
+                ..Default::default()
+            });
+            assert_eq!(vec!["L:orphan"], locked(&collections, ObjectType::Line));
+            assert!(locked(&collections, ObjectType::StopArea).is_empty());
+
+            let mut collections = build();
+            collections.lock_objects_without_offer(ObjectsToLock {
+                stop_points: true,
+                stop_areas: true,
+                ..Default::default()
+            });
+            assert!(locked(&collections, ObjectType::Line).is_empty());
+            assert_eq!(vec!["SA:empty"], locked(&collections, ObjectType::StopArea));
         }
     }
 
