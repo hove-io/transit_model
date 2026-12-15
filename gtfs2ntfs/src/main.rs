@@ -15,7 +15,7 @@
 // <http://www.gnu.org/licenses/>.
 
 use chrono::{DateTime, FixedOffset};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use std::path::PathBuf;
 use tracing::info;
 use tracing_subscriber::{
@@ -25,6 +25,7 @@ use tracing_subscriber::{
 };
 use transit_model::{
     configuration,
+    model::ObjectsToLock,
     transfers::{generates_transfers, TransfersConfiguration},
     PrefixConfiguration, Result,
 };
@@ -34,6 +35,15 @@ pub static GIT_VERSION: std::sync::LazyLock<String> =
 
 fn get_version() -> &'static str {
     &GIT_VERSION
+}
+
+/// Kind of objects without offer that can be locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum LockObject {
+    /// Lines without offer
+    Lines,
+    /// Stop points and stop areas without offer
+    Stops,
 }
 
 #[derive(Debug, Parser)]
@@ -117,11 +127,19 @@ struct Opt {
     #[arg(long)]
     read_trip_short_name: bool,
 
-    /// Lock the stop points, stop areas and lines that have no offer
-    /// (not used by any trip), so that they are kept in the NTFS
-    /// instead of being removed by the sanitize step.
-    #[arg(long)]
-    lock_objects: bool,
+    /// Lock the objects that have no offer (not used by any trip), so that they
+    /// are kept in the NTFS instead of being removed by the sanitize step.
+    /// `lines` locks the lines, `stops` locks the stop points and stop areas.
+    /// Several values can be given (`--lock-objects lines,stops`); without
+    /// value, both are locked.
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        num_args = 0..,
+        default_missing_values = ["lines", "stops"]
+    )]
+    lock_objects: Vec<LockObject>,
 }
 
 fn run(opt: Opt) -> Result<()> {
@@ -144,7 +162,12 @@ fn run(opt: Opt) -> Result<()> {
         on_demand_transport_comment: opt.odt_comment,
         read_as_line: opt.read_as_line,
         read_trip_short_name: opt.read_trip_short_name,
-        lock_objects: opt.lock_objects,
+        lock_objects: ObjectsToLock {
+            lines: opt.lock_objects.contains(&LockObject::Lines),
+            // `stops` stands for both the stop points and the stop areas
+            stop_points: opt.lock_objects.contains(&LockObject::Stops),
+            stop_areas: opt.lock_objects.contains(&LockObject::Stops),
+        },
     };
 
     let model = transit_model::gtfs::Reader::new(configuration).parse(opt.input)?;

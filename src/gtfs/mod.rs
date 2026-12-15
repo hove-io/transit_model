@@ -20,7 +20,7 @@ mod write;
 use crate::{
     calendars::{manage_calendars, write_calendar_dates},
     file_handler::{FileHandler, PathFileHandler, ZipHandler},
-    model::{Collections, Model},
+    model::{Collections, Model, ObjectsToLock},
     objects::{self, Availability, Contributor, Dataset, Network, StopType, Time},
     parser::read_opt_collection,
     serde_utils::*,
@@ -454,9 +454,9 @@ pub struct Configuration {
     pub read_as_line: bool,
     /// Read trip_short_name as specified in the GTFS specification.
     pub read_trip_short_name: bool,
-    /// If true, the stop points, stop areas and lines without offer are added
-    /// to `object_locks` so that they are not removed by `sanitize`.
-    pub lock_objects: bool,
+    /// Objects without offer added to `object_locks` so that they are not
+    /// removed by `sanitize`.
+    pub lock_objects: ObjectsToLock,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -547,7 +547,7 @@ where
         &mut collections,
         read_as_line,
         read_trip_short_name,
-        lock_objects,
+        lock_objects.lines,
         &mut attribution_rules,
     )?;
     collections.equipments = CollectionWithId::new(equipments.into_equipments())?;
@@ -575,8 +575,8 @@ where
         collections.prefix(&prefix_conf);
     }
 
-    if lock_objects {
-        collections.lock_objects_without_offer();
+    if !lock_objects.is_empty() {
+        collections.lock_objects_without_offer(lock_objects);
     }
 
     collections.calendar_deduplication();
