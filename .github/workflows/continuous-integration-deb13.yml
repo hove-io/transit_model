@@ -8,76 +8,61 @@ on:
   pull_request:
 
 env:
-  SBX_ECR_REGISTRY: "769000229800.dkr.ecr.eu-west-1.amazonaws.com"
   PRD_ECR_REGISTRY: "162230498103.dkr.ecr.eu-west-1.amazonaws.com"
   REGION: eu-west-1
   ECR_IMAGE: datahub-common-transit_model
   DEBIAN_TAG_SUFFIX: deb13
 
 jobs:
-  aws_creds:
-    name: Get ECR Access
-    runs-on: [self-hosted, dataeng, sandbox]
-    outputs:
-      token: ${{ steps.ecr_token.outputs.token }}
-    steps:
-      - id: ecr_token
-        name: Get ECR Token
-        run: |
-          echo token=$(aws ecr get-login-password --region $REGION) >> $GITHUB_OUTPUT
   rustfmt:
     name: Rust fmt check
-    needs: aws_creds
-    runs-on: [self-hosted, dataeng, sandbox]
-    container:
-      image: 162230498103.dkr.ecr.eu-west-1.amazonaws.com/mutable-rust-ci:latest-deb13
-      credentials:
-        username: AWS
-        password: ${{ needs.aws_creds.outputs.token }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container: rust:trixie
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install rustfmt
+        run: rustup component add rustfmt
       - name: Format
         run: make format
   clippy:
     name: Clippy check
-    needs: aws_creds
-    runs-on: [self-hosted, dataeng, sandbox]
-    container:
-      image: 162230498103.dkr.ecr.eu-west-1.amazonaws.com/mutable-rust-ci:latest-deb13
-      credentials:
-        username: AWS
-        password: ${{ needs.aws_creds.outputs.token }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container: rust:trixie
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install clippy
+        run: rustup component add clippy
       - name: Lint
         run: make lint
   audit:
     name: Security audit
-    needs: aws_creds
-    runs-on: [self-hosted, dataeng, sandbox]
-    container:
-      image: 162230498103.dkr.ecr.eu-west-1.amazonaws.com/mutable-rust-ci:latest-deb13
-      credentials:
-        username: AWS
-        password: ${{ needs.aws_creds.outputs.token }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container: rust:trixie
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit
       - name: Audit
         run: |
           cargo audit
   tests:
     name: Tests
-    needs: aws_creds
-    runs-on: [self-hosted, dataeng, sandbox]
-    container:
-      image: 162230498103.dkr.ecr.eu-west-1.amazonaws.com/mutable-rust-ci:latest-deb13
-      credentials:
-        username: AWS
-        password: ${{ needs.aws_creds.outputs.token }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container: rust:trixie
     steps:
     - name: Checkout repository and submodules
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         submodules: recursive # for tests/NeTEx
     - name: Install xmllint
@@ -86,34 +71,34 @@ jobs:
       run: make test
   build-n-push:
     needs: [rustfmt, clippy, audit, tests]
-    if: github.event_name == 'push'
-    runs-on: [self-hosted, dataeng, sandbox]
+    # On pull requests, only build when the branch belongs to this repository:
+    # PRs from forks get no OIDC token, so the ECR login (needed to pull the
+    # private base image of Dockerfile_deb13) would fail.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read        # checkout repo
+      id-token: write       # AWS OIDC (configure-aws-credentials)
     steps:
-      - name: CleanUp
-        run: |
-          sudo chown -R $USER .
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          clean: false
-      - name: Login to Amazon ECR sandbox
-        env:
-          AWS_REGION: eu-west-1
-        uses: aws-actions/amazon-ecr-login@v2
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::162230498103:role/github-oidc-admin-role
+          aws-region: ${{ env.REGION }}
       - name: Login to Amazon ECR shared
-        env:
-          AWS_REGION: eu-west-1
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
         with:
           registries: 162230498103
-      - name: Build and Push to SBX ECR
-        if:  success()
-        run: |
-          docker build -t ${SBX_ECR_REGISTRY}/${ECR_IMAGE}:latest-${DEBIAN_TAG_SUFFIX} . -f Dockerfile_deb13
-          docker push ${SBX_ECR_REGISTRY}/${ECR_IMAGE}:latest-${DEBIAN_TAG_SUFFIX}
+      - name: Build image
+        run: docker build -t transit_model:${GITHUB_SHA} . -f Dockerfile_deb13
       - name: Push release to Prod ECR
         if: success() && startsWith(github.ref, 'refs/tags/')
         run: |
-          TAG=${GITHUB_REF_NAME}
-          docker tag ${SBX_ECR_REGISTRY}/${ECR_IMAGE}:latest-${DEBIAN_TAG_SUFFIX} ${PRD_ECR_REGISTRY}/${ECR_IMAGE}:${TAG}-${DEBIAN_TAG_SUFFIX}
-          docker push ${PRD_ECR_REGISTRY}/${ECR_IMAGE}:${TAG}-${DEBIAN_TAG_SUFFIX}
+          RELEASE_IMAGE=${PRD_ECR_REGISTRY}/${ECR_IMAGE}:${GITHUB_REF_NAME}-${DEBIAN_TAG_SUFFIX}
+          docker tag transit_model:${GITHUB_SHA} ${RELEASE_IMAGE}
+          docker push ${RELEASE_IMAGE}
