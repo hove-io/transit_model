@@ -49,7 +49,7 @@ md5 = "0.8"
 num-traits = "0.2"
 pretty_assertions = "1"
 # quick-xml is used for writing NeTEx files (see xml_builder module in netex_france)
-quick-xml = { version = "0.42", optional = true }
+quick-xml = { version = "0.43", optional = true }
 rayon = { version = "1", optional = true }
 relational_types = { git = "https://github.com/hove-io/relational_types", tag = "v2" }
 rstar = "0.14"
