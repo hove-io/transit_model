@@ -198,7 +198,7 @@ pub struct ElementWriter<W: Write> {
 impl<W: Write> ElementWriter<W> {
     /// Create a new writer with pretty printing (using tabs for indentation)
     pub fn pretty(inner: W) -> Self {
-        let writer = Writer::new_with_indent(inner, b'\t', 1);
+        let writer = Writer::new_with_indent(inner, '\t', 1);
         ElementWriter { writer }
     }
 
