@@ -84,3 +84,29 @@ fn test_ntfs2ntfs_without_transfers() {
     let collections = transit_model::ntfs::read(output_dir).unwrap();
     assert_eq!(0, collections.transfers.len());
 }
+
+#[test]
+fn test_ntfs2ntfs_keeps_input_transfers_without_generating_new_ones() {
+    let input_dir = "../tests/fixtures/transfers/mono_contributor/input";
+    let output_dir = TempDir::new().expect("create temp dir failed");
+    Command::new(cargo_bin!("ntfs2ntfs"))
+        .arg("--input")
+        .arg(input_dir)
+        .arg("--output")
+        .arg(output_dir.path().to_str().unwrap())
+        // Deprecated options, still accepted
+        .arg("--max-distance")
+        .arg("500")
+        .arg("--walking-speed")
+        .arg("0.785")
+        .arg("--waiting-time")
+        .arg("120")
+        .arg("--manhattan-factor")
+        .arg("1.2")
+        .assert()
+        .success();
+    let expected = transit_model::ntfs::read(input_dir).unwrap();
+    let collections = transit_model::ntfs::read(output_dir).unwrap();
+    assert!(!expected.transfers.is_empty());
+    assert_eq!(expected.transfers.len(), collections.transfers.len());
+}
