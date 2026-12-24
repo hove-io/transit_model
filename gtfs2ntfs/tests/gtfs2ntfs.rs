@@ -17,7 +17,8 @@ fn test_gtfs2ntfs() {
         .success();
     assert!(output_dir.path().join("feed_infos.txt").is_file());
     let collections = transit_model::ntfs::read(output_dir).unwrap();
-    assert_eq!(81, collections.transfers.len());
+    // no `transfers.txt` in input: the converter must not generate any transfer
+    assert_eq!(0, collections.transfers.len());
 }
 
 #[test]

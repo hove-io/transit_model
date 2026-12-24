@@ -538,10 +538,8 @@ stop_point, the transfer is expanded into one NTFS transfer for every
 combination of stop_points belonging to the two referenced stop_areas
 (cross product).
 
-**Note:** In addition to the transfers read from this file, the converter also
-automatically generates missing transfers between nearby stop points (based
-on crow-fly distance, walking speed and pathways). This generation is not
-detailed further in this document.
+**Note:** Only the transfers read from this file are written in the NTFS: the
+converter doesn't generate any missing transfer between nearby stop points.
 
 ### Reading pathways.txt
 
